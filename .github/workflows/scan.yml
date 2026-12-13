@@ -1,0 +1,71 @@
+name: Habbo scan
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # every 2 hours
+  workflow_dispatch:           # lets you press "Run workflow" yourself
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: habbo-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore stored history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data >/dev/null 2>&1 || gh release create data --title "Stored data" --notes "Marketplace history. Do not delete."
+          gh release download data -p habbo.db.gz -D . --clobber || echo "No stored history yet (first run)."
+          if [ -f habbo.db.gz ]; then gunzip -f habbo.db.gz; fi
+
+      - name: Collect prices and find deals
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python collector.py run --db habbo.db --out site --web web
+
+      - name: Save history
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f habbo.db ]; then
+            gzip -kf habbo.db
+            gh release upload data habbo.db.gz --clobber
+          fi
+
+      - name: Keep the schedule alive
+        run: |
+          if [ "$(date -u +%u)" = "1" ] && [ "$(date -u +%H)" -lt 2 ]; then
+            git config user.name "github-actions"
+            git config user.email "actions@users.noreply.github.com"
+            date -u > heartbeat.txt
+            git add heartbeat.txt
+            git commit -m "heartbeat" && git push || true
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,11 @@
+{
+  "_help": "Edit these numbers to change what counts as a deal. Lines starting with _ are ignored.",
+  "hotel": "com",
+  "fee_pct": 5,
+  "alert_discount": 25,
+  "min_price": 30,
+  "min_profit": 15,
+  "min_roi_pct": 15,
+  "min_sold_day": 1,
+  "exclude_ltd": true
+}
